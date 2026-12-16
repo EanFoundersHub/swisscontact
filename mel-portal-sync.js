@@ -4,37 +4,29 @@
   const storageKey = "swc_mel_read_session";
   let auth = null, snapshot = null, selected = "", lastFetch = 0, loading = false;
 
-  function element(tag, text, className) {
+  function el(tag, text, className) {
     const node = document.createElement(tag);
     if (text != null) node.textContent = text;
     if (className) node.className = className;
     return node;
   }
-  function formatDate(value) {
+  function fmt(value) {
     if (!value) return "Por confirmar";
-    if (!/^\d{4}-\d{2}-\d{2}T/.test(value)) return String(value);
-    const date = new Date(value);
-    return Number.isNaN(date.getTime()) ? "Por confirmar" : new Intl.DateTimeFormat("es-CO", {
-      dateStyle: "medium", timeStyle: "short", timeZone: "America/Bogota"
+    const raw = String(value);
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(raw + "T12:00:00-05:00") : new Date(raw);
+    return Number.isNaN(date.getTime()) ? raw : new Intl.DateTimeFormat("es-CO", {
+      dateStyle: "medium", ...(raw.includes("T") ? { timeStyle: "short" } : {}), timeZone: "America/Bogota"
     }).format(date);
   }
-  function login() {
-    sessionStorage.removeItem(storageKey);
-    location.replace(base + "/auth/start");
-  }
+  function login() { sessionStorage.removeItem(storageKey); location.replace(base + "/auth/start"); }
   function fatal() {
-    const show = function () {
-      document.body.replaceChildren();
-      document.body.style.visibility = "visible";
-      const box = element("main", null, "wrap");
-      box.append(element("h1", "No fue posible verificar el acceso al tablero."));
-      const link = element("a", "Volver al acceso administrativo");
-      link.href = base + "/auth/start";
-      box.append(link);
-      document.body.append(box);
+    const show = () => {
+      document.body.replaceChildren(); document.body.style.visibility = "visible";
+      const box = el("main", null, "wrap"); box.append(el("h1", "No fue posible verificar el acceso al tablero."));
+      const link = el("a", "Volver al acceso administrativo"); link.href = base + "/auth/start";
+      box.append(link); document.body.append(box);
     };
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", show, { once: true });
-    else show();
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", show, { once: true }); else show();
   }
   async function authenticate() {
     if (!base || new URL(base).protocol !== "https:") throw new Error("Configuración inválida");
@@ -42,169 +34,156 @@
     const grant = params.get("swc_grant");
     if (grant) {
       history.replaceState(null, "", location.pathname + location.search);
-      const reply = await fetch(base + "/auth/mel-exchange", {
-        method: "POST", credentials: "omit", cache: "no-store",
-        headers: { Authorization: "Bearer " + grant }
-      });
+      const reply = await fetch(base + "/auth/mel-exchange", { method: "POST", credentials: "omit", cache: "no-store", headers: { Authorization: "Bearer " + grant } });
       if (reply.status === 401) { login(); return false; }
       if (!reply.ok) throw new Error("No fue posible validar la sesión");
-      auth = await reply.json();
-      sessionStorage.setItem(storageKey, JSON.stringify(auth));
-    } else {
-      try { auth = JSON.parse(sessionStorage.getItem(storageKey) || "null"); } catch { auth = null; }
-    }
-    if (!auth?.token || !Number.isFinite(auth.expiresAt) || auth.expiresAt <= Date.now() / 1000 + 10) {
-      login(); return false;
-    }
-    document.documentElement.classList.add("authenticated");
-    return true;
+      auth = await reply.json(); sessionStorage.setItem(storageKey, JSON.stringify(auth));
+    } else { try { auth = JSON.parse(sessionStorage.getItem(storageKey) || "null"); } catch { auth = null; } }
+    if (!auth?.token || !Number.isFinite(auth.expiresAt) || auth.expiresAt <= Date.now() / 1000 + 10) { login(); return false; }
+    document.documentElement.classList.add("authenticated"); return true;
   }
   const styles = `
-    #portal-mel-sync{margin:18px 0 24px}
+    #portal-mel-sync{margin:18px 0 24px;color:#183047}
     #portal-mel-sync .sync-head{display:flex;gap:12px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
     #portal-mel-sync .sync-head h2{margin:4px 0}
     #portal-mel-sync .sync-note{color:#5c6873;font-size:.9rem;line-height:1.5}
-    #portal-mel-sync .sync-summary{font-weight:700;color:#004d8b;margin:12px 0}
-    #portal-mel-sync .sync-table{width:100%;border-collapse:collapse;text-align:left}
+    #portal-mel-sync .sync-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px;margin:14px 0}
+    #portal-mel-sync .sync-kpi{border:1px solid #d9e1e7;border-radius:9px;padding:12px;background:#fff}
+    #portal-mel-sync .sync-kpi strong{display:block;font-size:1.35rem;color:#07578d}
+    #portal-mel-sync .sync-kpi span{font-size:.84rem;color:#566574}
+    #portal-mel-sync .sync-dates{background:#f2f6f9;border-left:4px solid #1677a8;padding:10px 12px;margin:12px 0}
+    #portal-mel-sync .sync-dates p{margin:4px 0}
+    #portal-mel-sync .sync-table{width:100%;border-collapse:collapse;text-align:left;background:white}
     #portal-mel-sync .sync-table th,#portal-mel-sync .sync-table td{padding:9px 8px;border-bottom:1px solid #dadde0;vertical-align:middle}
     #portal-mel-sync .sync-scroll{overflow:auto;max-height:430px}
     #portal-mel-sync progress{width:100%;min-width:72px;height:9px;accent-color:#2e70a2;display:block;margin-top:4px}
     #portal-mel-sync button,#portal-mel-sync select{cursor:pointer;font:inherit}
     #portal-mel-sync .sync-detail{margin-top:18px;border-top:1px solid #dadde0;padding-top:12px}
-    #portal-mel-sync .sync-item{border:1px solid #dadde0;border-radius:8px;padding:9px;margin:7px 0;background:#fff}
-    #portal-mel-sync .sync-stage{margin:12px 0}
-    #portal-mel-sync .sync-received{color:#175b91;font-weight:700}
+    #portal-mel-sync .sync-item{border:1px solid #dadde0;border-radius:8px;padding:10px;margin:7px 0;background:#fff}
+    #portal-mel-sync .sync-stage{margin:14px 0}
+    #portal-mel-sync .sync-stage h3{margin-bottom:6px}
+    #portal-mel-sync .sync-status{color:#165c8c;font-weight:700}
+    #portal-mel-sync .sync-warning{color:#7a5800;background:#fff8dc;padding:9px;border-radius:6px}
     #portal-mel-sync .sync-error{color:#a52a2a;font-weight:600}
     @media(max-width:640px){#portal-mel-sync .sync-table th,#portal-mel-sync .sync-table td{padding:6px 4px;font-size:.8rem}}
   `;
   function installPanel() {
     const hero = document.querySelector("main .hero");
     if (!hero || document.getElementById("portal-mel-sync")) return;
-    const style = element("style", styles);
-    document.head.append(style);
-    const panel = element("section", null, "panel");
-    panel.id = "portal-mel-sync";
-    panel.setAttribute("aria-label", "Cargas del portal de empresas");
+    document.head.append(el("style", styles));
+    const panel = el("section", null, "panel"); panel.id = "portal-mel-sync";
+    panel.setAttribute("aria-label", "Sincronización con cargas del portal de empresas");
     hero.insertAdjacentElement("afterend", panel);
-    const head = element("div", null, "sync-head");
-    const title = element("div");
-    title.append(element("div", "Sincronización con Mi progreso", "eyebrow"),
-      element("h2", "Cargas del portal de empresas"),
-      element("p", "Se cuentan entregables con al menos una carga recibida. La aprobación MEL se muestra por separado.", "sync-note"));
-    const refresh = element("button", "Actualizar cargas", "btn blue");
-    refresh.type = "button";
-    refresh.addEventListener("click", () => refreshData());
-    head.append(title, refresh);
-    const content = element("div");
-    content.id = "portal-mel-content";
-    content.setAttribute("aria-live", "polite");
-    panel.append(head, content);
-    content.append(element("p", "Consultando cargas privadas…", "sync-note"));
-    document.getElementById("q")?.addEventListener("change", function (event) {
-      const name = event.target.value;
-      selected = snapshot?.companies.find(company => company.name === name)?.irCode || "";
-      if (snapshot) render();
+    const head = el("div", null, "sync-head"), title = el("div");
+    title.append(el("div", "Integración con Mi progreso", "eyebrow"), el("h2", "Cargas y entregables por empresa"),
+      el("p", "El estado MEL, los archivos asociados y las cargas recibidas se muestran por separado.", "sync-note"));
+    const refresh = el("button", "Actualizar datos", "btn blue"); refresh.type = "button"; refresh.addEventListener("click", refreshData);
+    head.append(title, refresh); const content = el("div"); content.id = "portal-mel-content"; content.setAttribute("aria-live", "polite");
+    panel.append(head, content); content.append(el("p", "Consultando fuentes privadas…", "sync-note"));
+    document.getElementById("q")?.addEventListener("change", event => {
+      const company = snapshot?.companies.find(item => item.name === event.target.value); selected = company?.irCode || ""; if (snapshot) render();
     });
   }
-  function render() {
-    const content = document.getElementById("portal-mel-content");
-    if (!content || !snapshot) return;
-    content.replaceChildren();
-    const companies = snapshot.companies;
-    const active = companies.filter(company => company.received > 0).length;
-    const total = companies.reduce((n, company) => n + company.received, 0);
-    content.append(element("p", active + " de " + companies.length + " empresas con cargas · " + total + " entregables con carga", "sync-summary"));
-    content.append(element("p", "Consulta actualizada " + formatDate(snapshot.generatedAt) +
-      " · Corte MEL oficial: " + formatDate(snapshot.source.melOfficialCutoff) +
-      " · Corte documental: " + formatDate(snapshot.source.documentPackageCutoff), "sync-note"));
-    const scroll = element("div", null, "sync-scroll");
-    const table = element("table", null, "sync-table");
-    const tr = element("tr");
-    ["Empresa", "Etapa 0", "Etapa 1", "Etapa 2", "Detalle"].forEach(label => tr.append(element("th", label)));
-    const thead = element("thead"); thead.append(tr); table.append(thead);
-    const body = element("tbody");
-    companies.forEach(company => {
-      const row = element("tr");
-      row.append(element("td", company.irCode + " · " + company.name));
-      company.stages.forEach(stage => {
-        const cell = element("td", stage.percentage + " % · " + stage.received + "/" + stage.total);
-        const bar = element("progress"); bar.max = stage.total; bar.value = stage.received;
-        bar.setAttribute("aria-label", stage.label + ": " + stage.received + " de " + stage.total + " con carga");
-        cell.append(bar); row.append(cell);
-      });
-      const action = element("td"), button = element("button", "Ver cargas", "btn out");
-      button.type = "button";
-      button.addEventListener("click", function () {
-        selected = company.irCode; render();
-        document.getElementById("portal-mel-detail")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
-      });
-      action.append(button); row.append(action); body.append(row);
-    });
-    table.append(body); scroll.append(table); content.append(scroll);
-    const detail = element("div", null, "sync-detail");
-    detail.id = "portal-mel-detail";
-    const label = element("label", "Detalle por empresa ");
-    const select = element("select");
+  function stageCell(stage) {
+    const cell = el("td"), title = el("div", "Soportes " + stage.received + "/" + stage.total);
+    const bar = el("progress"); bar.max = stage.total; bar.value = stage.received;
+    bar.setAttribute("aria-label", stage.label + ": " + stage.received + " de " + stage.total + " con archivo o carga");
+    cell.append(title, bar, el("small", "MEL: " + stage.melComplete + "/" + stage.melKnown + " confirmados completos")); return cell;
+  }
+  function renderDetail(company, root) {
+    const detail = el("div", null, "sync-detail"); detail.id = "portal-mel-detail";
+    const label = el("label", "Detalle por empresa "), select = el("select");
     select.append(new Option("Selecciona una empresa", ""));
-    companies.forEach(company => select.append(new Option(company.irCode + " · " + company.name, company.irCode)));
-    select.value = selected;
-    select.addEventListener("change", function () { selected = select.value; render(); });
+    snapshot.companies.forEach(item => select.append(new Option(item.irCode + " · " + item.name, item.irCode)));
+    select.value = selected; select.addEventListener("change", () => { selected = select.value; render(); });
     label.append(select); detail.append(label);
-    const company = companies.find(item => item.irCode === selected);
-    if (company) company.stages.forEach(stage => {
-      const block = element("div", null, "sync-stage");
-      block.append(element("h3", stage.label + " · " + stage.percentage + " % con carga"));
+    if (!company) { detail.append(el("p", "Selecciona una empresa para revisar sus estados, archivos y cargas.", "sync-note")); root.append(detail); return; }
+    detail.append(el("p", "Etapa del programa: " + company.programStage + " · " + (company.companyStage == null ? "Etapa individual por confirmar" : "Etapa individual " + company.companyStage), "sync-note"));
+    if (company.updatedAt) detail.append(el("p", "Actualización registrada: " + fmt(company.updatedAt), "sync-note"));
+    else detail.append(el("p", "Fecha de actualización por empresa: Por confirmar; la fuente no trae este dato.", "sync-warning"));
+    company.stages.forEach(stage => {
+      const block = el("section", null, "sync-stage");
+      block.append(el("h3", stage.label + " · soportes " + stage.received + "/" + stage.total),
+        el("p", "Estado MEL: " + stage.melComplete + "/" + stage.melKnown + " confirmados completos" + (stage.melPercentage == null ? " · porcentaje definitivo por confirmar" : " · " + stage.melPercentage + "%"), "sync-note"));
       stage.deliverables.forEach(item => {
-        const card = element("div", null, "sync-item");
-        card.append(element("strong", item.name), element("p", "Estado MEL: " + item.melStatus, "sync-note"));
-        if (!item.uploads.length) card.append(element("p", "Sin cargas registradas en el portal", "sync-note"));
-        else {
-          const latest = item.uploads[0];
-          card.append(element("p", latest.status + " · " + latest.fileName + " · " + formatDate(latest.uploadedAt), "sync-received"));
-          if (item.uploads.length > 1) {
-            const history = element("details");
-            history.append(element("summary", "Historial de cargas (" + item.uploads.length + ")"));
-            item.uploads.forEach(upload => history.append(element("p", upload.fileName + " · " + formatDate(upload.uploadedAt), "sync-note")));
-            card.append(history);
-          }
+        const card = el("article", null, "sync-item"); card.append(el("strong", item.name));
+        card.append(el("p", "Estado MEL: " + item.melStatus + " · Estado registrado en la base documental: " + item.baseStatus, "sync-note"));
+        if (item.associatedFileAvailable) card.append(el("p", "Archivo asociado disponible: " + (item.associatedFileName || "Sí"), "sync-status"));
+        else if (item.checklistAvailable) card.append(el("p", "Checklist asociado disponible" + (item.associatedFileName ? ": " + item.associatedFileName : "."), "sync-status"));
+        else card.append(el("p", "Sin archivo asociado disponible en R2", "sync-note"));
+        if (item.name === "Data Room") card.append(el("p", "Checklist: " + (item.checklistAvailable ? "Disponible" : "Pendiente") + " · Acceso: " + item.accessLinkState, item.checklistAvailable ? "sync-status" : "sync-note"));
+        if (item.currentUpload) card.append(el("p", "Última carga del portal: " + item.currentUpload.status + " · " + item.currentUpload.fileName + " · " + fmt(item.currentUpload.uploadedAt), "sync-status"));
+        else card.append(el("p", "Sin carga registrada desde Mi progreso", "sync-note"));
+        if (item.uploadCount > 1) {
+          const history = el("details"); history.append(el("summary", "Historial de cargas (" + item.uploadCount + ")"));
+          item.uploads.forEach(upload => history.append(el("p", upload.status + " · " + upload.fileName + " · " + fmt(upload.uploadedAt), "sync-note")));
+          card.append(history);
         }
         block.append(card);
       });
       detail.append(block);
     });
-    content.append(detail);
+    root.append(detail);
+  }
+  function render() {
+    const content = document.getElementById("portal-mel-content"); if (!content || !snapshot) return;
+    content.replaceChildren();
+    const companies = snapshot.companies;
+    const totalSlots = companies.reduce((n, company) => n + company.total, 0);
+    const received = companies.reduce((n, company) => n + company.received, 0);
+    const melComplete = companies.reduce((n, company) => n + company.melComplete, 0);
+    const melKnown = companies.reduce((n, company) => n + company.melKnown, 0);
+    const events = companies.reduce((n, company) => n + company.uploadEvents, 0);
+    const active = companies.filter(company => company.uploaded > 0).length;
+    const kpis = el("div", null, "sync-summary");
+    [[active + " / " + companies.length, "empresas con cargas"], [received + " / " + totalSlots, "entregables con archivo o carga"], [melComplete + " / " + melKnown, "entregables completos en MEL · estados conocidos"], [String(events), "eventos de carga (incluye reemplazos)"]].forEach(([value, label]) => {
+      const card = el("div", null, "sync-kpi"); card.append(el("strong", value), el("span", label)); kpis.append(card);
+    });
+    content.append(kpis);
+    const source = snapshot.source;
+    const dates = el("div", null, "sync-dates");
+    dates.append(el("p", "Consulta del tablero MEL: " + fmt(source.melConsultedAt)),
+      el("p", "Corte oficial MEL: " + (source.melOfficialCutoff ? fmt(source.melOfficialCutoff) : "Por confirmar")),
+      el("p", "Corte documental: " + fmt(source.documentPackageCutoff) + " · Registro cargado: " + fmt(source.cutPreparedAt)),
+      el("p", "Etapa actual del programa: " + source.programStage + " · Consulta de datos: " + fmt(snapshot.generatedAt)));
+    content.append(dates);
+    const scroll = el("div", null, "sync-scroll"), table = el("table", null, "sync-table"), head = el("thead"), headRow = el("tr");
+    ["Empresa", "Etapa 0", "Etapa 1", "Etapa 2", "Detalle"].forEach(text => headRow.append(el("th", text)));
+    head.append(headRow); table.append(head); const body = el("tbody");
+    companies.forEach(company => {
+      const row = el("tr"); row.append(el("th", company.irCode + " · " + company.name));
+      company.stages.forEach(stage => row.append(stageCell(stage)));
+      const action = el("td"), button = el("button", "Ver detalle", "btn out"); button.type = "button";
+      button.addEventListener("click", () => { selected = company.irCode; render(); document.getElementById("portal-mel-detail")?.scrollIntoView({ behavior: "smooth", block: "nearest" }); });
+      action.append(button); row.append(action); body.append(row);
+    });
+    table.append(body); scroll.append(table); content.append(scroll);
+    renderDetail(companies.find(item => item.irCode === selected), content);
   }
   async function refreshData() {
     if (loading || !auth?.token) return;
     if (auth.expiresAt <= Date.now() / 1000 + 10) { login(); return; }
     loading = true;
     try {
-      const reply = await fetch(base + "/api/mel/progress", {
-        credentials: "omit", cache: "no-store", headers: { Authorization: "Bearer " + auth.token }
-      });
+      const reply = await fetch(base + "/api/mel/progress", { credentials: "omit", cache: "no-store", headers: { Authorization: "Bearer " + auth.token } });
       if (reply.status === 401) { login(); return; }
       if (!reply.ok) throw new Error("Consulta fallida");
       const data = await reply.json();
-      if (!Array.isArray(data.companies) || !data.source) throw new Error("Respuesta inválida");
+      if (!Array.isArray(data.companies) || !data.source || !data.companies.every(company => Array.isArray(company.stages))) throw new Error("Respuesta inválida");
       snapshot = data; lastFetch = Date.now(); render();
     } catch {
       const content = document.getElementById("portal-mel-content");
-      if (content) {
-        const warning = element("p", "No se pudieron actualizar las cargas. Intenta de nuevo.", "sync-error");
-        content.prepend(warning);
-      }
+      if (content) content.prepend(el("p", "No se pudieron actualizar los datos de cargas. Intenta de nuevo.", "sync-error"));
     } finally { loading = false; }
   }
-  authenticate().then(function (ok) {
+  authenticate().then(ok => {
     if (!ok) return;
-    const start = function () {
+    const start = () => {
       installPanel(); refreshData();
-      setInterval(function () { if (!document.hidden) refreshData(); }, 120000);
-      document.addEventListener("visibilitychange", function () {
-        if (!document.hidden && Date.now() - lastFetch > 60000) refreshData();
-      });
+      setInterval(() => { if (!document.hidden) refreshData(); }, 120000);
+      document.addEventListener("visibilitychange", () => { if (!document.hidden && Date.now() - lastFetch > 60000) refreshData(); });
     };
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true });
-    else start();
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true }); else start();
   }).catch(fatal);
 })();
+
