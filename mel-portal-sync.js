@@ -88,7 +88,8 @@
     const cell = el("td"), title = el("div", "Soportes " + stage.received + "/" + stage.total);
     const bar = el("progress"); bar.max = stage.total; bar.value = stage.received;
     bar.setAttribute("aria-label", stage.label + ": " + stage.received + " de " + stage.total + " con archivo o carga");
-    cell.append(title, bar, el("small", "MEL: " + stage.melComplete + "/" + stage.melKnown + " confirmados completos")); return cell;
+    cell.append(title, bar, el("small", "Portal: " + stage.portalComplete + "/" + stage.portalKnown + " completos"),
+      el("small", "MEL: " + stage.melComplete + "/" + stage.melKnown + " confirmados completos")); return cell;
   }
   function renderDetail(company, root) {
     const detail = el("div", null, "sync-detail"); detail.id = "portal-mel-detail";
@@ -104,10 +105,11 @@
     company.stages.forEach(stage => {
       const block = el("section", null, "sync-stage");
       block.append(el("h3", stage.label + " · soportes " + stage.received + "/" + stage.total),
-        el("p", "Estado MEL: " + stage.melComplete + "/" + stage.melKnown + " confirmados completos" + (stage.melPercentage == null ? " · porcentaje definitivo por confirmar" : " · " + stage.melPercentage + "%"), "sync-note"));
+        el("p", "Estado del portal: " + stage.portalComplete + "/" + stage.portalKnown + " completos" + (stage.portalPercentage == null ? " · porcentaje por confirmar" : " · " + stage.portalPercentage + "%") +
+          " · Estado MEL: " + stage.melComplete + "/" + stage.melKnown + " confirmados completos" + (stage.melPercentage == null ? " · porcentaje MEL por confirmar" : " · " + stage.melPercentage + "%"), "sync-note"));
       stage.deliverables.forEach(item => {
         const card = el("article", null, "sync-item"); card.append(el("strong", item.name));
-        card.append(el("p", "Estado MEL: " + item.melStatus + " · Estado registrado en la base documental: " + item.baseStatus, "sync-note"));
+        card.append(el("p", "Estado en el portal: " + item.portalStatus + " · Estado MEL: " + item.melStatus, "sync-note"));
         if (item.associatedFileAvailable) card.append(el("p", "Archivo asociado disponible: " + (item.associatedFileName || "Sí"), "sync-status"));
         else if (item.checklistAvailable) card.append(el("p", "Checklist asociado disponible" + (item.associatedFileName ? ": " + item.associatedFileName : "."), "sync-status"));
         else card.append(el("p", "Sin archivo asociado disponible en R2", "sync-note"));
@@ -133,10 +135,12 @@
     const received = companies.reduce((n, company) => n + company.received, 0);
     const melComplete = companies.reduce((n, company) => n + company.melComplete, 0);
     const melKnown = companies.reduce((n, company) => n + company.melKnown, 0);
+    const portalComplete = companies.reduce((n, company) => n + company.portalComplete, 0);
+    const portalKnown = companies.reduce((n, company) => n + company.portalKnown, 0);
     const events = companies.reduce((n, company) => n + company.uploadEvents, 0);
     const active = companies.filter(company => company.uploaded > 0).length;
     const kpis = el("div", null, "sync-summary");
-    [[active + " / " + companies.length, "empresas con cargas"], [received + " / " + totalSlots, "entregables con archivo o carga"], [melComplete + " / " + melKnown, "entregables completos en MEL · estados conocidos"], [String(events), "eventos de carga (incluye reemplazos)"]].forEach(([value, label]) => {
+    [[active + " / " + companies.length, "empresas con cargas"], [received + " / " + totalSlots, "entregables con archivo o carga"], [portalComplete + " / " + portalKnown, "entregables completos en Mi progreso"], [melComplete + " / " + melKnown, "entregables completos en MEL · estados conocidos"], [String(events), "eventos de carga (incluye reemplazos)"]].forEach(([value, label]) => {
       const card = el("div", null, "sync-kpi"); card.append(el("strong", value), el("span", label)); kpis.append(card);
     });
     content.append(kpis);
