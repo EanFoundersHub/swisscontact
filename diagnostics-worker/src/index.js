@@ -1,3 +1,5 @@
+import { handleMelRequest } from "./mel-sync.js";
+
 const SECURITY_HEADERS = {
   'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
   'Referrer-Policy': 'no-referrer',
@@ -131,6 +133,8 @@ async function handleLogin(request, env, url) {
 
 export default {
   async fetch(request, env) {
+    const melResponse = await handleMelRequest(request, env, { verifyLandingGrant, hmac, sameSecret, base64Url, fromBase64Url, allowedEmails });
+    if (melResponse) return melResponse;
     const url = new URL(request.url);
     if (url.pathname === '/auth/login') return handleLogin(request, env, url);
     if (url.pathname === '/auth/start') {
@@ -174,3 +178,4 @@ export default {
     return new Response(request.method === 'HEAD' ? null : object.body, { headers });
   }
 };
+

@@ -1,0 +1,16 @@
+{
+  "name": "swisscontact-diagnosticos",
+  "main": "src/index.js",
+  "compatibility_date": "2026-11-10",
+  "workers_dev": true,
+  "r2_buckets": [
+    {
+      "binding": "REPORTS",
+      "bucket_name": "swisscontact-diagnosticos"
+    },
+    {
+      "binding": "PROGRESS_STORE",
+      "bucket_name": "swc-mi-progreso-produccion"
+    }
+  ]
+}

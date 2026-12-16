@@ -6,22 +6,7 @@
 <meta name="referrer" content="no-referrer" />
 <title>Dashboard seguimiento MEL | Swisscontact · EAN Impacta</title>
 <script src="./diagnostics-config.js"></script>
-<script>
-(async()=>{
-const base=String(window.SWC_DIAGNOSTICS_BASE_URL||'').replace(/\/$/,'');
-const token=new URLSearchParams(location.hash.slice(1)).get('swc_grant');
-if(sessionStorage.getItem('swc_landing_auth')==='1'){document.documentElement.classList.add('authenticated');return}
-if(!base){location.replace('https://swisscontact-diagnosticos.afcaballero.workers.dev/auth/start');return}
-if(!token){location.replace(`${base}/auth/start`);return}
-try{
-const response=await fetch(`${base}/auth/verify?token=${encodeURIComponent(token)}`,{cache:'no-store'});
-if(!response.ok)throw new Error('unauthorized');
-sessionStorage.setItem('swc_landing_auth','1');
-history.replaceState(null,'',location.pathname+location.search);
-document.documentElement.classList.add('authenticated');
-}catch{location.replace(`${base}/auth/start`)}
-})();
-</script>
+<script src="./mel-portal-sync.js"></script>
 <style>
 :root{
 --red:#E42739;--blue:#004D8B;--blue3:#2E70A2;--ink:#3A4752;--title:#2F3C46;--muted:#5C6873;--line:#DADDE0;--line2:#E9EBED;
