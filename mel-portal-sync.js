@@ -60,6 +60,9 @@
     #portal-mel-sync button,#portal-mel-sync select{cursor:pointer;font:inherit}
     #portal-mel-sync .sync-detail{margin-top:18px;border-top:1px solid #dadde0;padding-top:12px}
     #portal-mel-sync .sync-item{border:1px solid #dadde0;border-radius:8px;padding:10px;margin:7px 0;background:#fff}
+    #portal-mel-sync .sync-file-actions{display:flex;gap:8px;flex-wrap:wrap;margin:7px 0}
+    #portal-mel-sync .sync-file-link{display:inline-block;border:1px solid #b9cbd8;border-radius:6px;padding:6px 10px;color:#07578d;text-decoration:none;font-weight:700}
+    #portal-mel-sync .sync-file-link:hover{text-decoration:underline;background:#f1f7fb}
     #portal-mel-sync .sync-stage{margin:14px 0}
     #portal-mel-sync .sync-stage h3{margin-bottom:6px}
     #portal-mel-sync .sync-status{color:#165c8c;font-weight:700}
@@ -76,7 +79,7 @@
     hero.insertAdjacentElement("afterend", panel);
     const head = el("div", null, "sync-head"), title = el("div");
     title.append(el("div", "Integración con Mi progreso", "eyebrow"), el("h2", "Cargas y entregables por empresa"),
-      el("p", "El estado MEL, los archivos asociados y las cargas recibidas se muestran por separado.", "sync-note"));
+      el("p", "Versión de integración 2026.12.16-2 · El estado MEL, los archivos asociados y las cargas recibidas se muestran por separado.", "sync-note"));
     const refresh = el("button", "Actualizar datos", "btn blue"); refresh.type = "button"; refresh.addEventListener("click", refreshData);
     head.append(title, refresh); const content = el("div"); content.id = "portal-mel-content"; content.setAttribute("aria-live", "polite");
     panel.append(head, content); content.append(el("p", "Consultando fuentes privadas…", "sync-note"));
@@ -90,6 +93,21 @@
     bar.setAttribute("aria-label", stage.label + ": " + stage.received + " de " + stage.total + " con archivo o carga");
     cell.append(title, bar, el("small", "Portal: " + stage.portalComplete + "/" + stage.portalKnown + " completos"),
       el("small", "MEL: " + stage.melComplete + "/" + stage.melKnown + " confirmados completos")); return cell;
+  }
+  function appendSharePointActions(parent, upload) {
+    const actions = el("div", null, "sync-file-actions");
+    const addLink = (value, label) => {
+      try {
+        const url = new URL(value);
+        if (url.protocol !== "https:" || url.hostname !== "universidadeaneduco.sharepoint.com" || !url.pathname.startsWith("/sites/CoordinacindeEmprendimientoEan/")) return;
+        const link = el("a", label, "sync-file-link");
+        link.href = url.href; link.target = "_blank"; link.rel = "noopener noreferrer"; actions.append(link);
+      } catch {}
+    };
+    addLink(upload?.sharePointOpenUrl, "Abrir en SharePoint ↗");
+    addLink(upload?.sharePointDownloadUrl, "Descargar ↓");
+    if (actions.childElementCount) parent.append(actions);
+    else parent.append(el("p", "Enlace de SharePoint no disponible para esta carga.", "sync-note"));
   }
   function renderDetail(company, root) {
     const detail = el("div", null, "sync-detail"); detail.id = "portal-mel-detail";
@@ -114,11 +132,18 @@
         else if (item.checklistAvailable) card.append(el("p", "Checklist asociado disponible" + (item.associatedFileName ? ": " + item.associatedFileName : "."), "sync-status"));
         else card.append(el("p", "Sin archivo asociado disponible en R2", "sync-note"));
         if (item.name === "Data Room") card.append(el("p", "Checklist: " + (item.checklistAvailable ? "Disponible" : "Pendiente") + " · Acceso: " + item.accessLinkState, item.checklistAvailable ? "sync-status" : "sync-note"));
-        if (item.currentUpload) card.append(el("p", "Última carga del portal: " + item.currentUpload.status + " · " + item.currentUpload.fileName + " · " + fmt(item.currentUpload.uploadedAt), "sync-status"));
+        if (item.currentUpload) {
+          card.append(el("p", "Última carga del portal: " + item.currentUpload.status + " · " + item.currentUpload.fileName + " · " + fmt(item.currentUpload.uploadedAt), "sync-status"));
+          appendSharePointActions(card, item.currentUpload);
+        }
         else card.append(el("p", "Sin carga registrada desde Mi progreso", "sync-note"));
         if (item.uploadCount > 1) {
           const history = el("details"); history.append(el("summary", "Historial de cargas (" + item.uploadCount + ")"));
-          item.uploads.forEach(upload => history.append(el("p", upload.status + " · " + upload.fileName + " · " + fmt(upload.uploadedAt), "sync-note")));
+          item.uploads.forEach(upload => {
+            const row = el("div", null, "sync-item");
+            row.append(el("p", upload.status + " · " + upload.fileName + " · " + fmt(upload.uploadedAt), "sync-note"));
+            appendSharePointActions(row, upload); history.append(row);
+          });
           card.append(history);
         }
         block.append(card);
