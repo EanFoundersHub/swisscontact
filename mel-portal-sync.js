@@ -118,6 +118,7 @@
     label.append(select); detail.append(label);
     if (!company) { detail.append(el("p", "Selecciona una empresa para revisar sus estados, archivos y cargas.", "sync-note")); root.append(detail); return; }
     detail.append(el("p", "Etapa del programa: " + company.programStage + " · " + (company.companyStage == null ? "Etapa individual por confirmar" : "Etapa individual " + company.companyStage), "sync-note"));
+    if (!company.cohortIncluded) detail.append(el("p", company.cohortStatus, "sync-warning"));
     if (company.updatedAt) detail.append(el("p", "Actualización registrada: " + fmt(company.updatedAt), "sync-note"));
     else detail.append(el("p", "Fecha de actualización por empresa: Por confirmar; la fuente no trae este dato.", "sync-warning"));
     company.stages.forEach(stage => {
@@ -131,7 +132,11 @@
         if (item.associatedFileAvailable) card.append(el("p", "Archivo asociado disponible: " + (item.associatedFileName || "Sí"), "sync-status"));
         else if (item.checklistAvailable) card.append(el("p", "Checklist asociado disponible" + (item.associatedFileName ? ": " + item.associatedFileName : "."), "sync-status"));
         else card.append(el("p", "Sin archivo asociado disponible en R2", "sync-note"));
-        if (item.name === "Data Room") card.append(el("p", "Checklist: " + (item.checklistAvailable ? "Disponible" : "Pendiente") + " · Acceso: " + item.accessLinkState, item.checklistAvailable ? "sync-status" : "sync-note"));
+        if (item.name === "Data Room") {
+          card.append(el("p", "Checklist: " + (item.checklistAvailable ? "Disponible" : "Pendiente") + " · Acceso: " + item.accessLinkState, item.checklistAvailable ? "sync-status" : "sync-note"));
+          if (item.dataRoomReadinessPct != null) card.append(el("p", "Avance del Data Room según el diagnóstico: " + item.dataRoomReadinessPct + "%", "sync-note"));
+          if (item.statusSource) card.append(el("p", "Evidencia de estado: " + item.statusSource, "sync-note"));
+        }
         if (item.currentUpload) {
           card.append(el("p", "Última carga del portal: " + item.currentUpload.status + " · " + item.currentUpload.fileName + " · " + fmt(item.currentUpload.uploadedAt), "sync-status"));
           appendSharePointActions(card, item.currentUpload);
@@ -156,16 +161,20 @@
     const content = document.getElementById("portal-mel-content"); if (!content || !snapshot) return;
     content.replaceChildren();
     const companies = snapshot.companies;
-    const totalSlots = companies.reduce((n, company) => n + company.total, 0);
-    const received = companies.reduce((n, company) => n + company.received, 0);
-    const melComplete = companies.reduce((n, company) => n + company.melComplete, 0);
-    const melKnown = companies.reduce((n, company) => n + company.melKnown, 0);
-    const portalComplete = companies.reduce((n, company) => n + company.portalComplete, 0);
-    const portalKnown = companies.reduce((n, company) => n + company.portalKnown, 0);
-    const events = companies.reduce((n, company) => n + company.uploadEvents, 0);
-    const active = companies.filter(company => company.uploaded > 0).length;
+    const cohortCompanies = companies.filter(company => company.cohortIncluded);
+    const cohortSize = snapshot.cohortSize || cohortCompanies.length;
+    const melComplete = cohortCompanies.reduce((n, company) => n + company.melComplete, 0);
+    const melKnown = cohortCompanies.reduce((n, company) => n + company.melKnown, 0);
+    const portalComplete = cohortCompanies.reduce((n, company) => n + company.portalComplete, 0);
+    const portalKnown = cohortCompanies.reduce((n, company) => n + company.portalKnown, 0);
+    const stage0Complete = cohortCompanies.reduce((n, company) => n + (company.stages[0]?.portalComplete || 0), 0);
+    const stage0Known = cohortCompanies.reduce((n, company) => n + (company.stages[0]?.portalKnown || 0), 0);
+    const stage0CompaniesComplete = cohortCompanies.filter(company =>
+      company.stages[0]?.portalKnown === company.stages[0]?.total && company.stages[0]?.portalComplete === company.stages[0]?.total
+    ).length;
+    const active = cohortCompanies.filter(company => company.uploaded > 0).length;
     const kpis = el("div", null, "sync-summary");
-    [[active + " / " + companies.length, "empresas con cargas"], [received + " / " + totalSlots, "entregables con archivo o carga"], [portalComplete + " / " + portalKnown, "entregables completos en Mi progreso"], [melComplete + " / " + melKnown, "entregables completos en MEL · estados conocidos"], [String(events), "eventos de carga (incluye reemplazos)"]].forEach(([value, label]) => {
+    [[active + " / " + cohortSize, "empresas con cargas"], [portalComplete + " / " + portalKnown, "entregables completos en Mi progreso · estados conocidos"], [stage0Known ? Math.round(stage0Complete * 100 / stage0Known) + "%" : "Por confirmar", "avance de Etapa 0"], [stage0CompaniesComplete + " / " + cohortSize, "empresas con Etapa 0 completa"], [melComplete + " / " + melKnown, "entregables completos en MEL · estados conocidos"]].forEach(([value, label]) => {
       const card = el("div", null, "sync-kpi"); card.append(el("strong", value), el("span", label)); kpis.append(card);
     });
     content.append(kpis);
@@ -173,14 +182,15 @@
     const dates = el("div", null, "sync-dates");
     dates.append(el("p", "Consulta del tablero MEL: " + fmt(source.melConsultedAt)),
       el("p", "Corte oficial MEL: " + (source.melOfficialCutoff ? fmt(source.melOfficialCutoff) : "Por confirmar")),
-      el("p", "Corte documental: " + fmt(source.documentPackageCutoff) + " · Registro cargado: " + fmt(source.cutPreparedAt)),
+      el("p", "Corte documental: " + fmt(source.documentPackageCutoff) + " · Informe consolidado: " + fmt(source.reportUpdatedAt)),
+      el("p", "Registro cargado: " + (source.cutLoadedAt ? fmt(source.cutLoadedAt) : "Pendiente de publicación")),
       el("p", "Etapa actual del programa: " + source.programStage + " · Consulta de datos: " + fmt(snapshot.generatedAt)));
     content.append(dates);
     const scroll = el("div", null, "sync-scroll"), table = el("table", null, "sync-table"), head = el("thead"), headRow = el("tr");
     ["Empresa", "Etapa 0", "Etapa 1", "Etapa 2", "Detalle"].forEach(text => headRow.append(el("th", text)));
     head.append(headRow); table.append(head); const body = el("tbody");
     companies.forEach(company => {
-      const row = el("tr"); row.append(el("th", company.irCode + " · " + company.name));
+      const row = el("tr"); row.append(el("th", company.irCode + " · " + company.name + (company.cohortIncluded ? "" : " · " + company.cohortStatus)));
       company.stages.forEach(stage => row.append(stageCell(stage)));
       const action = el("td"), button = el("button", "Ver detalle", "btn out"); button.type = "button";
       button.addEventListener("click", () => { selected = company.irCode; render(); document.getElementById("portal-mel-detail")?.scrollIntoView({ behavior: "smooth", block: "nearest" }); });
