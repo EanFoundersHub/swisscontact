@@ -7,7 +7,7 @@ const origin = "https://eanfoundershub.github.io";
 const deliverables = [
   { name: "Carta de inicio de acompañamiento", status: "Completo", melStatus: "Completo" },
   { name: "Autodiagnóstico", status: "Completo", melStatus: "Completo" },
-  { name: "Plan de acción", status: "Completo", melStatus: "Completo", sourceR2ObjectKey: "plan-ir-001.pdf" }
+  { name: "Plan de acción", status: "Completo", melStatus: "Pendiente", sourceR2ObjectKey: "plan-ir-001.pdf" }
 ];
 const cut = {
   sourceDates: { melConsultedAt: "2026-11-28", melOfficialCutoff: null, documentPackageCutoff: "2026-11-23" },
@@ -26,7 +26,7 @@ const cut = {
 };
 const records = new Map([
   ["IR-001", { owner: "IR-001", uploads: [
-    { irCode: "IR-001", stageNumber: 0, deliverable: "Plan de acción", fileName: "nuevo.pdf", uploadedAt: "2026-12-10T12:00:00Z", fileId: "private", path: "private" },
+    { irCode: "IR-001", stageNumber: 0, stageLabel: "Etapa 0 · Diagnóstico integral", deliverable: "Plan de acción", fileName: "nuevo.pdf", uploadedAt: "2026-12-10T12:00:00Z", destination: "sharepoint", fileId: "private", path: "/Documentos compartidos/IMPACTA 2026/6. Propuestas, proyectos y convenios/4. Contratos/Swisscontact/3. Ejecución con Empresas/Cargas/IR-001 - Alfa/Etapa 0 - Etapa 0 Diagnostico integral/Plan de accion/nuevo.pdf" },
     { irCode: "IR-001", stageNumber: 0, deliverable: "Plan de acción", fileName: "anterior.pdf", uploadedAt: "2026-12-01T12:00:00Z" },
     { irCode: "IR-002", stageNumber: 0, deliverable: "Autodiagnóstico", fileName: "ajeno.pdf" }
   ] }],
@@ -41,13 +41,18 @@ test("separa estado MEL, archivos asociados y cargas; cuenta entregables únicos
   assert.equal(alfa.stages[0].associated, 1);
   assert.equal(alfa.stages[0].received, 1);
   assert.equal(alfa.stages[0].uploadEvents, 2);
-  assert.equal(alfa.stages[0].melComplete, 3);
+  assert.equal(alfa.stages[0].portalComplete, 3);
+  assert.equal(alfa.stages[0].melComplete, 2);
   assert.equal(alfa.stages[2].melKnown, 0);
   assert.equal(alfa.stages[2].melPercentage, null);
   const plan = alfa.stages[0].deliverables[2];
-  assert.equal(plan.melStatus, "Completo");
+  assert.equal(plan.melStatus, "Pendiente");
+  assert.equal(plan.portalStatus, "Completo");
   assert.equal(plan.uploads.length, 2);
   assert.equal(plan.uploads[0].fileName, "nuevo.pdf");
+  assert.equal(new URL(plan.uploads[0].sharePointOpenUrl).hostname, "universidadeaneduco.sharepoint.com");
+  assert.ok(plan.uploads[0].sharePointDownloadUrl.endsWith("?download=1"));
+  assert.equal(plan.uploads[1].sharePointOpenUrl, null);
   assert.equal(alfa.programStage, 2);
   assert.equal(alfa.companyStage, null);
   assert.equal(result.companies[1].received, 0);
