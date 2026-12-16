@@ -70,12 +70,13 @@ export function buildSnapshot(cut, supplemental, records, availability = new Map
             status: String(item.status || "Recibido · pendiente de revisión").slice(0, 100)
           })).sort((a, b) => (Date.parse(b.uploadedAt) || 0) - (Date.parse(a.uploadedAt) || 0));
         const file = availability.get(company.irCode + "|" + stage.number + "|" + name) || {};
-        const baseStatus = String(mel?.status || "Por confirmar").slice(0, 100);
+        const portalStatus = String(mel?.status || "Por confirmar").slice(0, 100);
         const rawMelStatus = String(mel?.melStatus || mel?.status || "Por confirmar").slice(0, 100);
         const melStatus = /^Sin estado MEL\b/i.test(rawMelStatus) ? "Por confirmar" : rawMelStatus;
         return {
           name,
-          baseStatus,
+          portalStatus,
+          portalConfirmed: portalStatus !== "Por confirmar",
           melStatus,
           melConfirmed: melStatus !== "Por confirmar",
           associatedFileAvailable: file.fileAvailable === true,
@@ -90,13 +91,17 @@ export function buildSnapshot(cut, supplemental, records, availability = new Map
       const uploaded = deliverables.filter(item => item.currentUpload !== null).length;
       const associated = deliverables.filter(item => item.associatedFileAvailable).length;
       const received = deliverables.filter(item => item.associatedFileAvailable || item.checklistAvailable || item.currentUpload !== null).length;
+      const portalComplete = deliverables.filter(item => item.portalStatus === "Completo").length;
+      const portalKnown = deliverables.filter(item => item.portalConfirmed).length;
       const melComplete = deliverables.filter(item => item.melStatus === "Completo").length;
       const melKnown = deliverables.filter(item => item.melConfirmed).length;
       const uploadEvents = deliverables.reduce((n, item) => n + item.uploadCount, 0);
       return {
         number: stage.number, label: stage.label, total: deliverables.length,
-        uploaded, associated, received, melComplete, melKnown, uploadEvents,
+        uploaded, associated, received, portalComplete, portalKnown, melComplete, melKnown, uploadEvents,
         receivedPercentage: Math.round(received * 100 / deliverables.length),
+        portalPercentage: portalKnown === deliverables.length
+          ? Math.round(portalComplete * 100 / deliverables.length) : null,
         melPercentage: melKnown === deliverables.length
           ? Math.round(melComplete * 100 / deliverables.length) : null,
         deliverables
@@ -111,6 +116,8 @@ export function buildSnapshot(cut, supplemental, records, availability = new Map
       uploaded: stages.reduce((n, stage) => n + stage.uploaded, 0),
       associated: stages.reduce((n, stage) => n + stage.associated, 0),
       received: stages.reduce((n, stage) => n + stage.received, 0),
+      portalComplete: stages.reduce((n, stage) => n + stage.portalComplete, 0),
+      portalKnown: stages.reduce((n, stage) => n + stage.portalKnown, 0),
       melComplete: stages.reduce((n, stage) => n + stage.melComplete, 0),
       melKnown: stages.reduce((n, stage) => n + stage.melKnown, 0),
       uploadEvents: stages.reduce((n, stage) => n + stage.uploadEvents, 0),
