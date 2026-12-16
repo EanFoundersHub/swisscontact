@@ -1,11 +1,10 @@
 const DASHBOARD_ORIGIN = "https://eanfoundershub.github.io";
-const CUT_KEY = "company-progress-cut-2026-11-28.json";
+const CUT_KEY = "company-progress-cut-2026-12-16.json";
 const UPLOAD_PREFIX = "swc-enterprise-uploads/";
 const SHAREPOINT_ORIGIN = "https://universidadeaneduco.sharepoint.com";
 const SHAREPOINT_SITE_PATH = "/sites/CoordinacindeEmprendimientoEan";
 const SHAREPOINT_CARGAS_ROOT = "/Documentos compartidos/IMPACTA 2026/6. Propuestas, proyectos y convenios/4. Contratos/Swisscontact/3. Ejecución con Empresas/Cargas";
 const IR = /^IR-(?:00[1-9]|0[12][0-9])$/;
-const PROGRAM_STAGE = 2;
 const STAGES = [
   { number: 0, label: "Etapa 0 · Diagnóstico integral", names: ["Carta de inicio de acompañamiento", "Autodiagnóstico", "Plan de acción"] },
   { number: 1, label: "Etapa 1 · Panorama de inversión", names: ["Data Room"] },
@@ -76,7 +75,11 @@ export function buildSnapshot(cut, supplemental, records, availability = new Map
     if (IR.test(company.irCode || "") && company.companyName) roster.set(company.irCode, company);
   }
   if (supplemental && IR.test(supplemental.irCode || "") && supplemental.companyName &&
-      !roster.has(supplemental.irCode)) roster.set(supplemental.irCode, supplemental);
+      !roster.has(supplemental.irCode)) roster.set(supplemental.irCode, {
+        ...supplemental, cohortIncluded: false,
+        cohortStatus: supplemental.cohortStatus || "Perfil adicional · fuera de la cohorte del Hito 1"
+      });
+  const programStage = Number.isInteger(cut.programStage) ? cut.programStage : 2;
   const companies = [...roster.values()].sort((a, b) => a.irCode.localeCompare(b.irCode)).map(company => {
     const record = records.get(company.irCode);
     const uploads = record && record.owner === company.irCode && Array.isArray(record.uploads)
@@ -109,6 +112,9 @@ export function buildSnapshot(cut, supplemental, records, availability = new Map
           associatedFileName: file.fileName || null,
           checklistAvailable: name === "Data Room" && file.checklistAvailable === true,
           accessLinkState: name === "Data Room" ? String(file.accessLinkState || "Acceso por verificar").slice(0, 100) : null,
+          dataRoomReadinessPct: name === "Data Room" && Number.isFinite(mel?.readinessPercentage)
+            ? mel.readinessPercentage : null,
+          statusSource: String(mel?.statusSource || "").slice(0, 180),
           currentUpload: history[0] || null,
           uploadCount: history.length,
           uploads: history
@@ -123,7 +129,7 @@ export function buildSnapshot(cut, supplemental, records, availability = new Map
       const melKnown = deliverables.filter(item => item.melConfirmed).length;
       const uploadEvents = deliverables.reduce((n, item) => n + item.uploadCount, 0);
       return {
-        number: stage.number, label: stage.label, total: deliverables.length,
+        number: stage.number, label: stage.label, enabled: source?.enabled === true, total: deliverables.length,
         uploaded, associated, received, portalComplete, portalKnown, melComplete, melKnown, uploadEvents,
         receivedPercentage: Math.round(received * 100 / deliverables.length),
         portalPercentage: portalKnown === deliverables.length
@@ -135,8 +141,11 @@ export function buildSnapshot(cut, supplemental, records, availability = new Map
     });
     return {
       irCode: company.irCode, name: company.companyName,
+      cohortIncluded: company.cohortIncluded !== false,
+      cohortStatus: String(company.cohortStatus || (company.cohortIncluded === false ? "Fuera de cohorte" : "En cohorte")).slice(0, 120),
+      companyStatus: String(company.companyStatus || (company.cohortIncluded === false ? "Fuera de cohorte" : "Activa")).slice(0, 60),
       companyStage: Number.isInteger(company.currentStage) ? company.currentStage : null,
-      programStage: PROGRAM_STAGE,
+      programStage,
       updatedAt: company.updatedAt || null,
       stages,
       uploaded: stages.reduce((n, stage) => n + stage.uploaded, 0),
@@ -151,11 +160,13 @@ export function buildSnapshot(cut, supplemental, records, availability = new Map
     };
   });
   const dates = cut.sourceDates || {};
-  return { generatedAt: new Date().toISOString(), source: {
+  return { generatedAt: new Date().toISOString(), cohortSize: Number(cut.cohortSize) || 0, source: {
     melConsultedAt: dates.melConsultedAt || null, melOfficialCutoff: dates.melOfficialCutoff || null,
     melOfficialCutoffStatus: dates.melOfficialCutoffStatus || "Por confirmar",
     documentPackageCutoff: dates.documentPackageCutoff || null,
-    cutPreparedAt: cut.preparedAt || null, programStage: PROGRAM_STAGE
+    reportUpdatedAt: dates.reportUpdatedAt || null,
+    packageCapturedAt: dates.packageCapturedAt || null,
+    cutPreparedAt: cut.preparedAt || null, cutLoadedAt: cut.loadedAt || null, programStage
   }, companies };
 }
 
