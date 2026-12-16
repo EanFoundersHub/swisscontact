@@ -1,6 +1,9 @@
 const DASHBOARD_ORIGIN = "https://eanfoundershub.github.io";
 const CUT_KEY = "company-progress-cut-2026-11-28.json";
 const UPLOAD_PREFIX = "swc-enterprise-uploads/";
+const SHAREPOINT_ORIGIN = "https://universidadeaneduco.sharepoint.com";
+const SHAREPOINT_SITE_PATH = "/sites/CoordinacindeEmprendimientoEan";
+const SHAREPOINT_CARGAS_ROOT = "/Documentos compartidos/IMPACTA 2026/6. Propuestas, proyectos y convenios/4. Contratos/Swisscontact/3. Ejecución con Empresas/Cargas";
 const IR = /^IR-(?:00[1-9]|0[12][0-9])$/;
 const PROGRAM_STAGE = 2;
 const STAGES = [
@@ -47,6 +50,25 @@ function safeObjectName(value) {
   return key.slice(key.lastIndexOf("/") + 1).replace(/[\r\n"]/g, "_").slice(0, 180) || null;
 }
 
+function safeFolderName(value) {
+  return String(value || "empresa").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^A-Za-z0-9 _-]/g, "").replace(/\s+/g, " ").trim().slice(0, 70) || "empresa";
+}
+
+function sharePointLinks(upload, company, stageNumber, deliverable) {
+  if (!upload || upload.destination !== "sharepoint" || !company?.irCode || !company?.companyName) return null;
+  const path = String(upload.path || "");
+  const stageLabel = String(upload.stageLabel || "Etapa " + stageNumber).replace(/[\r\n]/g, " ").slice(0, 100);
+  const expectedPrefix = SHAREPOINT_CARGAS_ROOT + "/" + company.irCode + " - " + safeFolderName(company.companyName) +
+    "/Etapa " + stageNumber + " - " + safeFolderName(stageLabel) + "/" + safeFolderName(deliverable) + "/";
+  const fileName = String(upload.fileName || "");
+  if (!fileName || !path.startsWith(expectedPrefix) || path.split("/").pop() !== fileName ||
+      /[?#\\\u0000-\u001f\u007f]/.test(path) || path.split("/").some(part => part === "." || part === "..")) return null;
+  const encodedPath = path.split("/").map(segment => encodeURIComponent(segment)).join("/");
+  const openUrl = SHAREPOINT_ORIGIN + SHAREPOINT_SITE_PATH + encodedPath;
+  return { openUrl, downloadUrl: openUrl + "?download=1" };
+}
+
 export function buildSnapshot(cut, supplemental, records, availability = new Map()) {
   if (!cut || !Array.isArray(cut.companies)) throw new Error("Invalid cut");
   const roster = new Map();
@@ -64,11 +86,15 @@ export function buildSnapshot(cut, supplemental, records, availability = new Map
       const deliverables = stage.names.map(name => {
         const mel = (source?.deliverables || []).find(item => item.name === name);
         const history = uploads.filter(item => Number(item.stageNumber) === stage.number && item.deliverable === name)
-          .map(item => ({
+          .map(item => {
+            const links = item.irCode === company.irCode ? sharePointLinks(item, company, stage.number, name) : null;
+            return {
             fileName: String(item.fileName || "Archivo").slice(0, 180),
             uploadedAt: String(item.uploadedAt || "").slice(0, 40),
-            status: String(item.status || "Recibido · pendiente de revisión").slice(0, 100)
-          })).sort((a, b) => (Date.parse(b.uploadedAt) || 0) - (Date.parse(a.uploadedAt) || 0));
+            status: String(item.status || "Recibido · pendiente de revisión").slice(0, 100),
+            sharePointOpenUrl: links?.openUrl || null,
+            sharePointDownloadUrl: links?.downloadUrl || null
+          }; }).sort((a, b) => (Date.parse(b.uploadedAt) || 0) - (Date.parse(a.uploadedAt) || 0));
         const file = availability.get(company.irCode + "|" + stage.number + "|" + name) || {};
         const portalStatus = String(mel?.status || "Por confirmar").slice(0, 100);
         const rawMelStatus = String(mel?.melStatus || mel?.status || "Por confirmar").slice(0, 100);
