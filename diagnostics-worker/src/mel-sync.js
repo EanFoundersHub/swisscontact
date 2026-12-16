@@ -126,20 +126,24 @@ export function buildSnapshot(cut, supplemental, records, availability = new Map
   }, companies };
 }
 
-async function objectExists(bucket, key) {
+async function objectExists(bucket, key, cache) {
   if (!bucket || !key || typeof key !== "string" || key.startsWith("/") || key.includes("..")) return false;
-  try { return Boolean(await bucket.head(key)); } catch { return false; }
+  if (cache.has(key)) return cache.get(key);
+  const pending = Promise.resolve().then(() => bucket.head(key)).then(Boolean, () => false);
+  cache.set(key, pending);
+  return pending;
 }
 
-async function deliverableAvailability(company, progressBucket, documentsBucket) {
+async function deliverableAvailability(company, progressBucket, documentsBucket, progressCache, documentsCache) {
   const result = new Map();
+  const tasks = [];
   for (const stage of [...(company.stages || []), ...(company.futureStages || [])]) {
-    for (const item of stage.deliverables || []) {
+    for (const item of stage.deliverables || []) tasks.push((async () => {
       const [testAvailable, sourceAvailable, checklistTestAvailable, checklistSourceAvailable] = await Promise.all([
-        objectExists(progressBucket, item.testR2ObjectKey),
-        objectExists(documentsBucket, item.sourceR2ObjectKey),
-        objectExists(progressBucket, item.checklistTestR2ObjectKey || item.checklistR2ObjectKey),
-        objectExists(documentsBucket, item.checklistSourceR2ObjectKey)
+        objectExists(progressBucket, item.testR2ObjectKey, progressCache),
+        objectExists(documentsBucket, item.sourceR2ObjectKey, documentsCache),
+        objectExists(progressBucket, item.checklistTestR2ObjectKey || item.checklistR2ObjectKey, progressCache),
+        objectExists(documentsBucket, item.checklistSourceR2ObjectKey, documentsCache)
       ]);
       const fileAvailable = testAvailable || sourceAvailable;
       const checklistAvailable = checklistTestAvailable || checklistSourceAvailable ||
@@ -152,8 +156,9 @@ async function deliverableAvailability(company, progressBucket, documentsBucket)
       result.set(company.irCode + "|" + Number(stage.number) + "|" + item.name, {
         fileAvailable, fileName: safeObjectName(fileKey), checklistAvailable, accessLinkState
       });
-    }
+    })());
   }
+  await Promise.all(tasks);
   return result;
 }
 
@@ -179,9 +184,10 @@ async function snapshot(progressBucket, documentsBucket) {
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
   const availability = new Map();
-  for (const company of [...cut.companies, ...(extra ? [extra] : [])]) {
-    for (const [key, value] of await deliverableAvailability(company, progressBucket, documentsBucket)) availability.set(key, value);
-  }
+  const progressCache = new Map(), documentsCache = new Map();
+  await Promise.all([...cut.companies, ...(extra ? [extra] : [])].map(async company => {
+    for (const [key, value] of await deliverableAvailability(company, progressBucket, documentsBucket, progressCache, documentsCache)) availability.set(key, value);
+  }));
   return buildSnapshot(cut, extra, records, availability);
 }
 
