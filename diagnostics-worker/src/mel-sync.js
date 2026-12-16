@@ -2,6 +2,7 @@ const DASHBOARD_ORIGIN = "https://eanfoundershub.github.io";
 const CUT_KEY = "company-progress-cut-2026-11-28.json";
 const UPLOAD_PREFIX = "swc-enterprise-uploads/";
 const IR = /^IR-(?:00[1-9]|0[12][0-9])$/;
+const PROGRAM_STAGE = 2;
 const STAGES = [
   { number: 0, label: "Etapa 0 · Diagnóstico integral", names: ["Carta de inicio de acompañamiento", "Autodiagnóstico", "Plan de acción"] },
   { number: 1, label: "Etapa 1 · Panorama de inversión", names: ["Data Room"] },
@@ -40,7 +41,13 @@ async function readAdminToken(token, env, auth) {
   } catch { return null; }
 }
 
-export function buildSnapshot(cut, supplemental, records) {
+function safeObjectName(value) {
+  const key = String(value || "");
+  if (!key || key.startsWith("/") || key.includes("..") || key.includes("\\")) return null;
+  return key.slice(key.lastIndexOf("/") + 1).replace(/[\r\n"]/g, "_").slice(0, 180) || null;
+}
+
+export function buildSnapshot(cut, supplemental, records, availability = new Map()) {
   if (!cut || !Array.isArray(cut.companies)) throw new Error("Invalid cut");
   const roster = new Map();
   for (const company of cut.companies) {
@@ -62,45 +69,120 @@ export function buildSnapshot(cut, supplemental, records) {
             uploadedAt: String(item.uploadedAt || "").slice(0, 40),
             status: String(item.status || "Recibido · pendiente de revisión").slice(0, 100)
           })).sort((a, b) => (Date.parse(b.uploadedAt) || 0) - (Date.parse(a.uploadedAt) || 0));
-        return { name, melStatus: String(mel?.melStatus || mel?.status || "Por confirmar").slice(0, 100), uploads: history };
+        const file = availability.get(company.irCode + "|" + stage.number + "|" + name) || {};
+        const baseStatus = String(mel?.status || "Por confirmar").slice(0, 100);
+        const rawMelStatus = String(mel?.melStatus || mel?.status || "Por confirmar").slice(0, 100);
+        const melStatus = /^Sin estado MEL\b/i.test(rawMelStatus) ? "Por confirmar" : rawMelStatus;
+        return {
+          name,
+          baseStatus,
+          melStatus,
+          melConfirmed: melStatus !== "Por confirmar",
+          associatedFileAvailable: file.fileAvailable === true,
+          associatedFileName: file.fileName || null,
+          checklistAvailable: name === "Data Room" && file.checklistAvailable === true,
+          accessLinkState: name === "Data Room" ? String(file.accessLinkState || "Acceso por verificar").slice(0, 100) : null,
+          currentUpload: history[0] || null,
+          uploadCount: history.length,
+          uploads: history
+        };
       });
-      const received = deliverables.filter(item => item.uploads.length > 0).length;
-      return { number: stage.number, label: stage.label, total: deliverables.length, received,
-        percentage: Math.round(received * 100 / deliverables.length), deliverables };
+      const uploaded = deliverables.filter(item => item.currentUpload !== null).length;
+      const associated = deliverables.filter(item => item.associatedFileAvailable).length;
+      const received = deliverables.filter(item => item.associatedFileAvailable || item.checklistAvailable || item.currentUpload !== null).length;
+      const melComplete = deliverables.filter(item => item.melStatus === "Completo").length;
+      const melKnown = deliverables.filter(item => item.melConfirmed).length;
+      const uploadEvents = deliverables.reduce((n, item) => n + item.uploadCount, 0);
+      return {
+        number: stage.number, label: stage.label, total: deliverables.length,
+        uploaded, associated, received, melComplete, melKnown, uploadEvents,
+        receivedPercentage: Math.round(received * 100 / deliverables.length),
+        melPercentage: melKnown === deliverables.length
+          ? Math.round(melComplete * 100 / deliverables.length) : null,
+        deliverables
+      };
     });
-    return { irCode: company.irCode, name: company.companyName, stages,
+    return {
+      irCode: company.irCode, name: company.companyName,
+      companyStage: Number.isInteger(company.currentStage) ? company.currentStage : null,
+      programStage: PROGRAM_STAGE,
+      updatedAt: company.updatedAt || null,
+      stages,
+      uploaded: stages.reduce((n, stage) => n + stage.uploaded, 0),
+      associated: stages.reduce((n, stage) => n + stage.associated, 0),
       received: stages.reduce((n, stage) => n + stage.received, 0),
-      total: stages.reduce((n, stage) => n + stage.total, 0) };
+      melComplete: stages.reduce((n, stage) => n + stage.melComplete, 0),
+      melKnown: stages.reduce((n, stage) => n + stage.melKnown, 0),
+      uploadEvents: stages.reduce((n, stage) => n + stage.uploadEvents, 0),
+      total: stages.reduce((n, stage) => n + stage.total, 0)
+    };
   });
   const dates = cut.sourceDates || {};
   return { generatedAt: new Date().toISOString(), source: {
     melConsultedAt: dates.melConsultedAt || null, melOfficialCutoff: dates.melOfficialCutoff || null,
-    documentPackageCutoff: dates.documentPackageCutoff || null
+    melOfficialCutoffStatus: dates.melOfficialCutoffStatus || "Por confirmar",
+    documentPackageCutoff: dates.documentPackageCutoff || null,
+    cutPreparedAt: cut.preparedAt || null, programStage: PROGRAM_STAGE
   }, companies };
 }
 
-async function snapshot(bucket) {
-  if (!bucket) throw new Error("Missing bucket");
-  const cutObject = await bucket.get(CUT_KEY);
+async function objectExists(bucket, key) {
+  if (!bucket || !key || typeof key !== "string" || key.startsWith("/") || key.includes("..")) return false;
+  try { return Boolean(await bucket.head(key)); } catch { return false; }
+}
+
+async function deliverableAvailability(company, progressBucket, documentsBucket) {
+  const result = new Map();
+  for (const stage of [...(company.stages || []), ...(company.futureStages || [])]) {
+    for (const item of stage.deliverables || []) {
+      const [testAvailable, sourceAvailable, checklistTestAvailable, checklistSourceAvailable] = await Promise.all([
+        objectExists(progressBucket, item.testR2ObjectKey),
+        objectExists(documentsBucket, item.sourceR2ObjectKey),
+        objectExists(progressBucket, item.checklistTestR2ObjectKey || item.checklistR2ObjectKey),
+        objectExists(documentsBucket, item.checklistSourceR2ObjectKey)
+      ]);
+      const fileAvailable = testAvailable || sourceAvailable;
+      const checklistAvailable = checklistTestAvailable || checklistSourceAvailable ||
+        (item.name === "Data Room" && fileAvailable);
+      const fileKey = testAvailable ? item.testR2ObjectKey : sourceAvailable ? item.sourceR2ObjectKey :
+        checklistTestAvailable ? (item.checklistTestR2ObjectKey || item.checklistR2ObjectKey) :
+        checklistSourceAvailable ? item.checklistSourceR2ObjectKey : null;
+      const accessLinkState = item.accessLinkVerified === true ? "Acceso verificado" :
+        item.accessLink ? "Acceso por verificar" : "Enlace no asociado";
+      result.set(company.irCode + "|" + Number(stage.number) + "|" + item.name, {
+        fileAvailable, fileName: safeObjectName(fileKey), checklistAvailable, accessLinkState
+      });
+    }
+  }
+  return result;
+}
+
+async function snapshot(progressBucket, documentsBucket) {
+  if (!progressBucket) throw new Error("Missing bucket");
+  const cutObject = await progressBucket.get(CUT_KEY);
   if (!cutObject) throw new Error("Missing cut");
   const cut = await cutObject.json();
-  const extraObject = await bucket.get("company-profiles/IR-029.json");
+  const extraObject = await progressBucket.get("company-profiles/IR-029.json");
   const extra = extraObject ? await extraObject.json() : null;
   const records = new Map();
   let cursor;
   do {
-    const page = await bucket.list({ prefix: UPLOAD_PREFIX, limit: 1000, ...(cursor ? { cursor } : {}) });
+    const page = await progressBucket.list({ prefix: UPLOAD_PREFIX, limit: 1000, ...(cursor ? { cursor } : {}) });
     const keys = page.objects.map(object => object.key).filter(key => {
       const id = key.slice(UPLOAD_PREFIX.length, -5);
       return key.endsWith(".json") && IR.test(id);
     });
     await Promise.all(keys.map(async key => {
-      const object = await bucket.get(key);
+      const object = await progressBucket.get(key);
       if (object) records.set(key.slice(UPLOAD_PREFIX.length, -5), await object.json());
     }));
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
-  return buildSnapshot(cut, extra, records);
+  const availability = new Map();
+  for (const company of [...cut.companies, ...(extra ? [extra] : [])]) {
+    for (const [key, value] of await deliverableAvailability(company, progressBucket, documentsBucket)) availability.set(key, value);
+  }
+  return buildSnapshot(cut, extra, records, availability);
 }
 
 export async function handleMelRequest(request, env, auth) {
@@ -121,8 +203,9 @@ export async function handleMelRequest(request, env, auth) {
     }
     if (path === "/api/mel/progress" && request.method === "GET") {
       if (!(await readAdminToken(bearer(request), env, auth))) return response({ error: "Sesión requerida." }, 401);
-      return response(await snapshot(env.PROGRESS_STORE));
+      return response(await snapshot(env.PROGRESS_STORE, env.REPORTS));
     }
     return response({ error: "Método no permitido." }, 405);
   } catch { return response({ error: "No fue posible consultar el registro privado de cargas." }, 503); }
 }
+
