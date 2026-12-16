@@ -4,11 +4,22 @@ import worker from "../src/index.js";
 import { buildSnapshot } from "../src/mel-sync.js";
 
 const origin = "https://eanfoundershub.github.io";
+const deliverables = [
+  { name: "Carta de inicio de acompañamiento", status: "Completo", melStatus: "Completo" },
+  { name: "Autodiagnóstico", status: "Completo", melStatus: "Completo" },
+  { name: "Plan de acción", status: "Completo", melStatus: "Completo", sourceR2ObjectKey: "plan-ir-001.pdf" }
+];
 const cut = {
-  sourceDates: { documentPackageCutoff: "23/11/2026" },
+  sourceDates: { melConsultedAt: "2026-11-28", melOfficialCutoff: null, documentPackageCutoff: "2026-11-23" },
+  preparedAt: "2026-11-28",
   companies: [
     { irCode: "IR-001", companyName: "Alfa", stages: [
-      { number: 0, deliverables: [{ name: "Plan de acción", status: "Completo", melStatus: "Completo" }] }
+      { number: 0, deliverables },
+      { number: 1, deliverables: [{ name: "Data Room", status: "Pendiente", melStatus: "Pendiente" }] },
+      { number: 2, deliverables: [
+        { name: "Modelo de negocio de impacto", status: "Pendiente", melStatus: "Sin estado MEL; decisión visual" },
+        { name: "Matriz de indicadores de impacto", status: "Pendiente", melStatus: "Sin estado MEL; decisión visual" }
+      ] }
     ] },
     { irCode: "IR-002", companyName: "Beta", stages: [] }
   ]
@@ -22,16 +33,25 @@ const records = new Map([
   ["IR-002", { owner: "IR-001", uploads: [{ irCode: "IR-002", stageNumber: 1, deliverable: "Data Room", fileName: "ajeno.pdf" }] }]
 ]);
 
-test("cuenta entregables únicos y conserva MEL, sin referencias privadas", () => {
-  const result = buildSnapshot(cut, null, records);
-  assert.equal(result.companies.length, 2);
-  assert.deepEqual(result.companies[0].stages.map(s => [s.received, s.total]), [[1, 3], [0, 1], [0, 2]]);
-  const plan = result.companies[0].stages[0].deliverables[2];
+test("separa estado MEL, archivos asociados y cargas; cuenta entregables únicos", () => {
+  const availability = new Map([["IR-001|0|Plan de acción", { fileAvailable: true, fileName: "plan-ir-001.pdf" }]]);
+  const result = buildSnapshot(cut, null, records, availability);
+  const alfa = result.companies[0];
+  assert.equal(alfa.stages[0].uploaded, 1);
+  assert.equal(alfa.stages[0].associated, 1);
+  assert.equal(alfa.stages[0].received, 1);
+  assert.equal(alfa.stages[0].uploadEvents, 2);
+  assert.equal(alfa.stages[0].melComplete, 3);
+  assert.equal(alfa.stages[2].melKnown, 0);
+  assert.equal(alfa.stages[2].melPercentage, null);
+  const plan = alfa.stages[0].deliverables[2];
   assert.equal(plan.melStatus, "Completo");
   assert.equal(plan.uploads.length, 2);
   assert.equal(plan.uploads[0].fileName, "nuevo.pdf");
+  assert.equal(alfa.programStage, 2);
+  assert.equal(alfa.companyStage, null);
   assert.equal(result.companies[1].received, 0);
-  assert.doesNotMatch(JSON.stringify(result), /private|ajeno.pdf/);
+  assert.doesNotMatch(JSON.stringify(result), /private|ajeno\.pdf|fileId|"path"/);
 });
 
 const env = {
@@ -66,7 +86,9 @@ test("intercambio, autorización administrativa y rechazo de sesiones inválidas
   const { token } = await exchange.json();
   const ok = await worker.fetch(request("/api/mel/progress", "GET", token), env);
   assert.equal(ok.status, 200);
-  assert.equal((await ok.json()).companies[0].received, 1);
+  const output = await ok.json();
+  assert.equal(output.companies[0].received, 1);
+  assert.equal(output.companies[0].programStage, 2);
   assert.equal((await worker.fetch(request("/api/mel/progress", "GET"), env)).status, 401);
   assert.equal((await worker.fetch(request("/api/mel/progress", "GET", token + "x"), env)).status, 401);
   assert.equal((await worker.fetch(request("/api/mel/progress", "GET", token, "https://other.example"), env)).status, 403);
@@ -75,3 +97,4 @@ test("intercambio, autorización administrativa y rechazo de sesiones inválidas
   const outsider = await signed({ email: "outsider@example.test", typ: "landing", exp });
   assert.equal((await worker.fetch(request("/auth/mel-exchange", "POST", outsider), env)).status, 401);
 });
+
